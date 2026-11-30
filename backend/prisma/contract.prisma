@@ -1,0 +1,13 @@
+// use prisma-8
+
+model Video {
+  id              String             @id @onCreate(uuid())
+  title           String
+  description     String             @default("")
+  fileName        String
+  thumbnailUrl    String?
+  hlsUrl          String?
+  durationSeconds Int                @default(0)
+  createdAt       DateTime           @default(now()) @onCreate(now())
+  updatedAt       temporal.UpdatedAt
+}
