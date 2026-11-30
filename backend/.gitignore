@@ -1,0 +1,15 @@
+# dependencies
+node_modules/
+
+# env files
+.env*
+!.env.example
+
+# uploaded and processed videos (keep the folders only)
+uploads/*
+processed/*
+!uploads/.gitkeep
+!processed/.gitkeep
+
+# logs
+*.log

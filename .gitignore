@@ -1,0 +1,6 @@
+.DS_Store
+
+# AI tool files
+AGENTS.md
+CLAUDE.md
+.claude/
