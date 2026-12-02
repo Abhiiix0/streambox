@@ -2,7 +2,7 @@
 
 A proof of concept for a video streaming app: upload a video, process it for streaming and watch it in the browser.
 
-> **Status: working proof of concept.** You can upload a video, it is converted to HLS in the background, and it plays in the browser. It streams a single quality for now. Adaptive quality is on the roadmap.
+> **Status: working proof of concept.** You can upload a video, it is converted to HLS in the background, and it plays in the browser. Each video is converted to several qualities and the player switches between them automatically.
 
 ## Current Status
 
@@ -14,10 +14,10 @@ A proof of concept for a video streaming app: upload a video, process it for str
 | Database and `Video` model | ✅ Done | |
 | Upload and save | ✅ Done | Saves the file, creates a `Video` record and returns `201` |
 | Video APIs (list and single) | ✅ Done | The list returns only `ready` videos, newest first |
-| FFmpeg processing to HLS | ✅ Done | Runs in the background, one video at a time |
+| FFmpeg processing to HLS | ✅ Done | Runs in the background, one video at a time. Deletes the original upload when finished |
 | Serving processed files | ✅ Done | Served from `/processed` |
-| HLS playback | ✅ Done | `hls.js`, or the browser's own HLS support in Safari |
-| Adaptive quality (multiple resolutions) | ⬜ To do | Each video has a single quality, the same as the original |
+| Adaptive streaming | ✅ Done | Up to 1080p, 720p, 480p and 360p, never larger than the original |
+| HLS playback | ✅ Done | `hls.js` with a quality menu (Auto, 1080p, ...). Browsers without Media Source support use their own HLS player |
 
 ## Tech Stack
 
@@ -61,9 +61,9 @@ Errors passed on by routes and middleware are returned as JSON by a shared error
 
 1. The user uploads a video with a title and description.
 2. The backend saves the file to `uploads/`, creates a `Video` record with the status `processing` and responds right away.
-3. In the background, FFmpeg converts the file to HLS, creates a thumbnail and reads the duration. The output goes to `processed/<id>/`. Videos are processed one at a time.
-4. The backend saves the HLS path, thumbnail path and duration, and sets the status to `ready`. If processing fails, the status is set to `failed`.
-5. The home page lists `ready` videos. The watch page loads one video and plays its `hlsUrl` with `hls.js`. A video that is `processing` or `failed` shows a message instead of the player.
+3. In the background, `ffprobe` reads the duration and height, and FFmpeg converts the file to HLS in every quality up to the original height (1080p, 720p, 480p, 360p). It writes a `master.m3u8` playlist that lists them, plus a thumbnail. The output goes to `processed/<id>/`. Videos are processed one at a time.
+4. The backend saves the `master.m3u8` path, thumbnail path and duration, sets the status to `ready` and deletes the original upload. If processing fails, the status is set to `failed` and the original is kept.
+5. The home page lists `ready` videos. The watch page loads one video and plays its `hlsUrl` with `hls.js`, which picks a quality from the viewer's connection and switches as it changes. The viewer can also choose a quality from the menu on the player, or go back to Auto. A video that is `processing` or `failed` shows a message instead of the player.
 
 ## Project Structure
 
@@ -112,7 +112,7 @@ Example response from `GET /videos`:
     "description": "",
     "status": "ready",
     "thumbnailUrl": "http://localhost:8080/processed/<id>/thumbnail.jpg",
-    "hlsUrl": "http://localhost:8080/processed/<id>/index.m3u8",
+    "hlsUrl": "http://localhost:8080/processed/<id>/master.m3u8",
     "durationSeconds": 132,
     "createdAt": "2026-12-02T06:44:56.648Z"
   }
@@ -133,7 +133,7 @@ Defined in [`backend/prisma/contract.prisma`](backend/prisma/contract.prisma).
 | `fileName` | String | Name of the uploaded file |
 | `status` | `processing`, `ready` or `failed` | Starts as `processing` |
 | `thumbnailUrl` | String? | Optional |
-| `hlsUrl` | String? | Set when processing finishes. Stored as a path, such as `/processed/<id>/index.m3u8` |
+| `hlsUrl` | String? | Set when processing finishes. Stored as a path, such as `/processed/<id>/master.m3u8` |
 | `durationSeconds` | Int | Defaults to 0 |
 | `createdAt` | DateTime | Set on creation |
 | `updatedAt` | DateTime | Managed by Prisma |
@@ -192,9 +192,9 @@ npx prisma db update           # apply them (development databases only)
 
 ## Known Limitations
 
-- One quality per video. There is no adaptive bitrate streaming or quality menu
-- The original upload stays in `uploads/` after processing
-- A video with an odd width or height fails to process
+- The quality menu needs `hls.js`. A browser without Media Source support falls back to its own HLS player, which picks the quality itself and has no menu
+- Processing a video takes longer because each quality is encoded
+- If processing fails, the original stays in `uploads/`
 - Failed videos cannot be retried. Upload them again
 - A video that is still processing does not refresh on its own. Reload the page
 - No upload size limit
@@ -210,8 +210,8 @@ npx prisma db update           # apply them (development databases only)
 - [x] List and single video APIs
 - [x] Load the home and watch pages from the API
 - [x] Serve processed files and play them with `hls.js`
-- [ ] Adaptive streaming with several resolutions (for example 1080p, 720p, 480p, 360p)
-- [ ] Delete the original upload after processing
-- [ ] Handle videos with odd dimensions
+- [x] Adaptive streaming with several resolutions
+- [x] Delete the original upload after processing
+- [x] Add a manual quality menu to the player
 - [ ] Add an upload size limit
 - [ ] Show processing progress and a friendlier error when the backend is down
