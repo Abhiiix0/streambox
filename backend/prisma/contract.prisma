@@ -1,10 +1,18 @@
 // use prisma-8
 
+enum VideoStatus {
+  @@type("pg/text@1")
+  processing = "processing"
+  ready      = "ready"
+  failed     = "failed"
+}
+
 model Video {
   id              String             @id @onCreate(uuid())
   title           String
   description     String             @default("")
   fileName        String
+  status          VideoStatus        @default(processing)
   thumbnailUrl    String?
   hlsUrl          String?
   durationSeconds Int                @default(0)

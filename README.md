@@ -12,11 +12,11 @@ A proof of concept for a video streaming app: upload a video, process it for str
 | Express API, CORS, error handling | ✅ Done | |
 | Health check and startup database check | ✅ Done | |
 | Database and `Video` model | ✅ Done | |
-| File upload handling (Multer) | 🟡 Partial | Saves video files to disk, but nothing is stored in the database |
-| Video API logic | 🟡 Partial | Upload logs the data and returns `ok`. List and single video handlers are empty |
+| Upload and save | ✅ Done | Saves the file, creates a `Video` record and returns `201` |
+| Video API logic | 🟡 Partial | Upload is done. List and single video handlers are empty |
 | Frontend and API integration | 🟡 Partial | The upload form sends to the API. Home and watch still use mock data |
-| FFmpeg processing to HLS | ⬜ To do | |
-| HLS playback | ⬜ To do | The player is a placeholder |
+| FFmpeg processing to HLS | 🟡 Written | Runs in the background. Not yet tested with real FFmpeg |
+| Serving processed files and HLS playback | ⬜ To do | The player is a placeholder |
 
 ## Tech Stack
 
@@ -37,7 +37,7 @@ The project has two separate apps: a Next.js frontend and an Express backend. In
 
 ```mermaid
 flowchart LR
-    User([Browser]) --> FE["Next.js frontend<br/>:3000"]
+    User([Browser]) --> FE["Next.js frontend<br/>:3002"]
     FE --> Mock[("Mock data")]
     FE -- upload --> API["Express API<br/>:8080"]
     FE -. fetch videos .-> API
@@ -60,9 +60,9 @@ The controller-to-database step applies once the video logic is written. Errors 
 ### Planned video flow
 
 1. The user uploads a video with a title and description.
-2. The backend saves the file to `uploads/` and creates a `Video` record.
-3. FFmpeg converts the file to HLS and writes the output to `processed/`.
-4. The backend saves the HLS URL, thumbnail URL and duration.
+2. The backend saves the file to `uploads/`, creates a `Video` record with the status `processing` and responds right away.
+3. In the background, FFmpeg converts the file to HLS, creates a thumbnail and reads the duration. The output goes to `processed/<id>/`. Videos are processed one at a time.
+4. The backend saves the HLS path, thumbnail path and duration, and sets the status to `ready`. If processing fails, the status is set to `failed`.
 5. The watch page streams the video using `hls.js`.
 
 ## Project Structure
@@ -93,7 +93,7 @@ Base URL: `http://localhost:8080/api`
 | Method | Endpoint | Description | Status |
 |---|---|---|---|
 | GET | `/health` | Server health check | ✅ Working |
-| POST | `/videos` | Upload a video | 🟡 Returns `ok`, no database record yet |
+| POST | `/videos` | Upload a video | ✅ Returns the new video with status `processing` |
 | GET | `/videos` | List videos | ⬜ Handler empty |
 | GET | `/videos/:id` | Get one video | ⬜ Handler empty |
 
@@ -111,8 +111,9 @@ Defined in [`backend/prisma/contract.prisma`](backend/prisma/contract.prisma).
 | `title` | String | |
 | `description` | String | Defaults to empty |
 | `fileName` | String | Name of the uploaded file |
+| `status` | `processing`, `ready` or `failed` | Starts as `processing` |
 | `thumbnailUrl` | String? | Optional |
-| `hlsUrl` | String? | Optional, for the HLS playlist |
+| `hlsUrl` | String? | Set when processing finishes. Stored as a path, such as `/processed/<id>/index.m3u8` |
 | `durationSeconds` | Int | Defaults to 0 |
 | `createdAt` | DateTime | Set on creation |
 | `updatedAt` | DateTime | Managed by Prisma |
@@ -123,7 +124,7 @@ Defined in [`backend/prisma/contract.prisma`](backend/prisma/contract.prisma).
 
 - Node.js 22.18 or later in the 22.x line, 24.11 or later in the 24.x line, or 26 and above
 - A PostgreSQL 15+ database, such as [Neon](https://neon.tech)
-- FFmpeg, only once video processing is added
+- FFmpeg, including `ffprobe` (on a Mac: `brew install ffmpeg`)
 
 ### Backend
 
@@ -139,7 +140,7 @@ npm run dev
 |---|---|---|
 | `DATABASE_URL` | PostgreSQL connection string. For Neon, use `sslmode=verify-full` | Required |
 | `PORT` | API port | `8080` |
-| `CLIENT_URL` | Frontend origin allowed by CORS | `http://localhost:3000` |
+| `CLIENT_URL` | Frontend origin allowed by CORS. Must match the frontend URL exactly | `http://localhost:3002` |
 
 To check that it works, open `http://localhost:8080/api/health`. If you change `PORT`, use that port instead.
 
@@ -153,7 +154,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Open `http://localhost:3002`. The dev server always uses this port, so it matches the backend's CORS setting. If the port is busy, it fails instead of switching.
 
 The API URL defaults to `http://localhost:8080/api`. To change it, copy `.env.example` to `.env.local`, set `NEXT_PUBLIC_API_URL` and restart the dev server.
 
@@ -172,12 +173,15 @@ npx prisma db update           # apply them (development databases only)
 - No upload size limit
 - No authentication, so don't expose the API publicly
 - Uploaded files are stored on the local disk
+- The processing queue is in memory. If the server restarts, videos still processing are marked `failed`
+- Processed files are not served over HTTP yet
 - Prisma 8 is a release candidate, so its behaviour may change
 
 ## Roadmap
 
-- [ ] Write the upload, list and single video logic
+- [x] Save uploads and process them in the background
+- [ ] Write the list and single video logic
 - [ ] Load the home and watch pages from the API
-- [ ] Add FFmpeg processing for HLS output, thumbnails and duration
+- [ ] Test processing with real FFmpeg
 - [ ] Serve the processed files and play them with `hls.js`
 - [ ] Add an upload size limit

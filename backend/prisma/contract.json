@@ -12,6 +12,25 @@
   "domain": {
     "namespaces": {
       "public": {
+        "enum": {
+          "VideoStatus": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "processing",
+                "value": "processing"
+              },
+              {
+                "name": "ready",
+                "value": "ready"
+              },
+              {
+                "name": "failed",
+                "value": "failed"
+              }
+            ]
+          }
+        },
         "models": {
           "Video": {
             "fields": {
@@ -60,6 +79,19 @@
                   "kind": "scalar"
                 }
               },
+              "status": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "VideoStatus",
+                  "namespaceId": "public",
+                  "plane": "domain"
+                }
+              },
               "thumbnailUrl": {
                 "nullable": true,
                 "type": {
@@ -106,6 +138,9 @@
                 "id": {
                   "column": "id"
                 },
+                "status": {
+                  "column": "status"
+                },
                 "thumbnailUrl": {
                   "column": "thumbnailUrl"
                 },
@@ -130,6 +165,13 @@
         "entries": {
           "table": {
             "Video": {
+              "checks": [
+                {
+                  "expression": "\"status\" IN ('processing', 'ready', 'failed')",
+                  "name": "Video_status_check_d8fa1d4e",
+                  "prefix": "Video_status_check"
+                }
+              ],
               "columns": {
                 "createdAt": {
                   "codecId": "pg/timestamptz-date@1",
@@ -176,6 +218,21 @@
                   "dataType": "pg/text",
                   "nullable": false
                 },
+                "status": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "default": {
+                    "kind": "literal",
+                    "value": "processing"
+                  },
+                  "nullable": false,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "VideoStatus",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
                 "thumbnailUrl": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -204,13 +261,23 @@
               },
               "uniques": []
             }
+          },
+          "valueSet": {
+            "VideoStatus": {
+              "kind": "valueSet",
+              "values": [
+                "processing",
+                "ready",
+                "failed"
+              ]
+            }
           }
         },
         "id": "public",
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "900ca3877fcef804602e0b37105e12d540767fcdde49ed8a5b483ff1652a4f9f"
+    "storageHash": "0a56be9e5aa574f53179875ab78e98c363d6d014cfe8327b266a1ae2db16925c"
   },
   "execution": {
     "executionHash": "cd4e000863f516ff8d1e6cd3e3a10cba0551b513033a049c2f82d353972d6cbd",

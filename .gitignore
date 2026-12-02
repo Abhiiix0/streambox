@@ -4,6 +4,9 @@
 AGENTS.md
 CLAUDE.md
 .claude/
+.agents/
+.cursor/
+.devin/
 
 # Bruno API collection (local only)
 /streambox/
