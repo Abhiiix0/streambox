@@ -54,8 +54,49 @@ export const uploadVideo = async (req, res) => {
     }
 }
 
+// the database stores paths like /processed/<id>/index.m3u8; the browser needs the full URL
+const toVideoResponse = (video, baseUrl) => ({
+    id: video.id,
+    title: video.title,
+    description: video.description,
+    status: video.status,
+    thumbnailUrl: video.thumbnailUrl ? baseUrl + video.thumbnailUrl : null,
+    hlsUrl: video.hlsUrl ? baseUrl + video.hlsUrl : null,
+    durationSeconds: video.durationSeconds,
+    createdAt: video.createdAt,
+})
+
 // GET /api/videos
-export const getVideos = async (req, res) => {}
+// only videos that finished processing, newest first
+export const getVideos = async (req, res) => {
+    try {
+        const baseUrl = `${req.protocol}://${req.get("host")}`
+
+        const videos = await Video.where({ status: "ready" })
+            .orderBy((video) => video.createdAt.desc())
+            .all()
+
+        return res.json(videos.map((video) => toVideoResponse(video, baseUrl)))
+    } catch (error) {
+        console.error("Get videos failed:", error)
+        return res.status(500).json({ message: "Internal server error" })
+    }
+}
 
 // GET /api/videos/:id
-export const getVideoById = async (req, res) => {}
+// returns the video in any status, so the watch page can say "still processing"
+export const getVideoById = async (req, res) => {
+    try {
+        const baseUrl = `${req.protocol}://${req.get("host")}`
+
+        const video = await Video.where({ id: req.params.id }).first()
+        if (!video) {
+            return res.status(404).json({ message: "Video not found" })
+        }
+
+        return res.json(toVideoResponse(video, baseUrl))
+    } catch (error) {
+        console.error("Get video failed:", error)
+        return res.status(500).json({ message: "Internal server error" })
+    }
+}

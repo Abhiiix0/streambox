@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Controller, useForm, type SubmitHandler } from "react-hook-form";
 import { FiUpload } from "react-icons/fi";
 import { Button } from "@/components/ui/Button";
-import { API_URL } from "@/lib/constants";
+import { API_URL, ROUTES } from "@/lib/constants";
 import { FileDropzone } from "./FileDropzone";
 import {
   errorClassName,
@@ -83,7 +84,8 @@ export function UploadForm() {
       noValidate
       className="rounded-2xl border border-border bg-surface p-5 sm:p-6"
     >
-      <fieldset disabled={isSubmitting} className="space-y-5">
+      {/* min-w-0: a fieldset defaults to min-width: min-content, so a long file name would stretch the form past the screen */}
+      <fieldset disabled={isSubmitting} className="min-w-0 space-y-5">
         <div>
           <Controller
             name="file"
@@ -137,21 +139,34 @@ export function UploadForm() {
         </div>
 
         {errors.root && (
-          <p role="alert" className={errorClassName}>
+          <p role="alert" className={`${errorClassName} wrap-break-word`}>
             {errors.root.message}
+          </p>
+        )}
+        {isSubmitting && (
+          <p role="status" className="text-sm text-muted">
+            Uploading. Keep this page open until it finishes.
           </p>
         )}
         {isUploaded && (
           <p role="status" className="text-sm text-accent">
-            Video uploaded successfully.
+            Video uploaded. It is being processed and will show on the{" "}
+            <Link href={ROUTES.home} className="underline">
+              home page
+            </Link>{" "}
+            when it is ready.
           </p>
         )}
 
-        <div className="flex justify-end gap-3">
-          <Button variant="secondary" onClick={clearForm}>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <Button
+            variant="secondary"
+            onClick={clearForm}
+            className="w-full sm:w-auto"
+          >
             Clear
           </Button>
-          <Button type="submit">
+          <Button type="submit" className="w-full sm:w-auto">
             <FiUpload aria-hidden />
             {isSubmitting ? "Uploading…" : "Upload video"}
           </Button>

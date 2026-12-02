@@ -1,6 +1,7 @@
 import "dotenv/config"
 import express from "express"
 import cors from "cors"
+import path from "node:path"
 import { db } from "../prisma/db.ts"
 import router from "./routes/index.js"
 import { errorHandler } from "./middleware/error.middleware.js"
@@ -12,6 +13,9 @@ const clientUrl = process.env.CLIENT_URL || "http://localhost:3002"
 
 app.use(cors({ origin: clientUrl }))
 app.use(express.json())
+
+// thumbnails and HLS files (playlist + segments)
+app.use("/processed", express.static(path.resolve(import.meta.dirname, "../processed")))
 
 app.use("/api", router)
 app.use(errorHandler)

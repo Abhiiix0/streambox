@@ -38,10 +38,20 @@ async function WatchContent({ id }: { id: string }) {
     <>
       <VideoPlayer
         key={video.id}
-        src={video.hlsUrl}
+        src={video.status === "ready" ? video.hlsUrl : null}
         poster={video.thumbnailUrl}
         title={video.title}
       />
+      {video.status !== "ready" && (
+        <p
+          role="status"
+          className="mt-4 rounded-xl border border-border bg-surface p-4 text-sm text-muted"
+        >
+          {video.status === "processing"
+            ? "This video is still processing. Refresh the page in a moment."
+            : "Processing failed for this video. Please upload it again."}
+        </p>
+      )}
       <VideoDetails video={video} />
     </>
   );

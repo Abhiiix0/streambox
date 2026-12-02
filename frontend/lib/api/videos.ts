@@ -1,11 +1,17 @@
-
-import { mockVideos } from "@/lib/mock/videos";
+import { API_URL } from "@/lib/constants";
 import type { Video } from "@/types/video";
 
 export async function getVideos(): Promise<Video[]> {
-  return mockVideos;
+  const response = await fetch(`${API_URL}/videos`, { cache: "no-store" });
+  if (!response.ok) throw new Error(`Could not load videos (${response.status})`);
+  return response.json();
 }
 
 export async function getVideoById(id: string): Promise<Video | null> {
-  return mockVideos.find((video) => video.id === id) ?? null;
+  const response = await fetch(`${API_URL}/videos/${encodeURIComponent(id)}`, {
+    cache: "no-store",
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Could not load video (${response.status})`);
+  return response.json();
 }

@@ -48,7 +48,7 @@ export function FileDropzone({ file, onFileChange }: FileDropzoneProps) {
       }}
       onDragLeave={() => setIsDragging(false)}
       onDrop={handleDrop}
-      className={`flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition-colors has-focus-visible:border-accent ${
+      className={`flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed px-4 py-10 text-center sm:px-6 sm:py-12 transition-colors has-focus-visible:border-accent ${
         isDragging
           ? "border-accent bg-accent/5"
           : "border-border hover:border-accent"
