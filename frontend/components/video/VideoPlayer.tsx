@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { FiAlertCircle, FiPlay } from "react-icons/fi";
 
 interface VideoPlayerProps {
-  /** URL of the HLS playlist (.m3u8). */
   src: string | null;
   poster?: string | null;
   title: string;
@@ -19,7 +18,6 @@ export function VideoPlayer({ src, poster, title }: VideoPlayerProps) {
     const video = videoRef.current;
     if (!video || !src) return;
 
-    // Safari and iOS play HLS natively
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = src;
       return () => video.removeAttribute("src");

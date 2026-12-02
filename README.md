@@ -2,21 +2,22 @@
 
 A proof of concept for a video streaming app: upload a video, process it for streaming and watch it in the browser.
 
-> **Status: early stage.** The UI, API routes and database are set up. Upload logic, video processing and playback are not built yet.
+> **Status: working proof of concept.** You can upload a video, it is converted to HLS in the background, and it plays in the browser. It streams a single quality for now. Adaptive quality is on the roadmap.
 
 ## Current Status
 
 | Area | Status | Notes |
 |---|---|---|
-| Home, upload and watch pages | ✅ UI built | Home and watch use mock data |
+| Home, upload and watch pages | ✅ Done | Load real data from the API |
 | Express API, CORS, error handling | ✅ Done | |
 | Health check and startup database check | ✅ Done | |
 | Database and `Video` model | ✅ Done | |
 | Upload and save | ✅ Done | Saves the file, creates a `Video` record and returns `201` |
-| Video API logic | 🟡 Partial | Upload is done. List and single video handlers are empty |
-| Frontend and API integration | 🟡 Partial | The upload form sends to the API. Home and watch still use mock data |
-| FFmpeg processing to HLS | 🟡 Written | Runs in the background. Not yet tested with real FFmpeg |
-| Serving processed files and HLS playback | ⬜ To do | The player is a placeholder |
+| Video APIs (list and single) | ✅ Done | The list returns only `ready` videos, newest first |
+| FFmpeg processing to HLS | ✅ Done | Runs in the background, one video at a time |
+| Serving processed files | ✅ Done | Served from `/processed` |
+| HLS playback | ✅ Done | `hls.js`, or the browser's own HLS support in Safari |
+| Adaptive quality (multiple resolutions) | ⬜ To do | Each video has a single quality, the same as the original |
 
 ## Tech Stack
 
@@ -27,27 +28,26 @@ A proof of concept for a video streaming app: upload a video, process it for str
 | Uploads | Multer |
 | Database | PostgreSQL on Neon |
 | ORM | Prisma 8 (release candidate) |
-| Video (planned) | FFmpeg through `fluent-ffmpeg`, HLS, `hls.js` |
-
-The video packages are installed but not used yet.
+| Video processing | FFmpeg and `ffprobe`, called from Node with `child_process` |
+| Streaming | HLS, played with `hls.js` |
 
 ## Architecture
 
-The project has two separate apps: a Next.js frontend and an Express backend. In the diagram, **solid lines are in place** and **dotted lines are planned**.
+The project has two separate apps: a Next.js frontend and an Express backend.
 
 ```mermaid
 flowchart LR
     User([Browser]) --> FE["Next.js frontend<br/>:3002"]
-    FE --> Mock[("Mock data")]
-    FE -- upload --> API["Express API<br/>:8080"]
-    FE -. fetch videos .-> API
-    API -- startup check --> DB[("Neon Postgres")]
+    FE -- "upload, list videos" --> API["Express API<br/>:8080"]
+    API <--> DB[("Neon Postgres")]
     API -- saves uploads --> UP[/"uploads/"/]
-    API -. video metadata .-> DB
-    UP -. input .-> FF["FFmpeg"]
-    FF -. HLS output .-> OUT[/"processed/"/]
-    OUT -. stream .-> FE
+    UP -- input --> FF["FFmpeg"]
+    FF -- "HLS and thumbnail" --> OUT[/"processed/"/]
+    OUT -- "/processed files" --> API
+    User -- "stream with hls.js" --> API
 ```
+
+Page data goes from the Next.js server to the API (`/api/...`). The video and thumbnail files are loaded by the browser directly from the backend (`/processed/...`), so `CLIENT_URL` must match the frontend origin for CORS.
 
 ### Backend request flow
 
@@ -55,15 +55,15 @@ flowchart LR
 server.js → routes → middleware (uploads only) → controller → database
 ```
 
-The controller-to-database step applies once the video logic is written. Errors passed on by routes and middleware are returned as JSON by a shared error handler.
+Errors passed on by routes and middleware are returned as JSON by a shared error handler.
 
-### Planned video flow
+### Video flow
 
 1. The user uploads a video with a title and description.
 2. The backend saves the file to `uploads/`, creates a `Video` record with the status `processing` and responds right away.
 3. In the background, FFmpeg converts the file to HLS, creates a thumbnail and reads the duration. The output goes to `processed/<id>/`. Videos are processed one at a time.
 4. The backend saves the HLS path, thumbnail path and duration, and sets the status to `ready`. If processing fails, the status is set to `failed`.
-5. The watch page streams the video using `hls.js`.
+5. The home page lists `ready` videos. The watch page loads one video and plays its `hlsUrl` with `hls.js`. A video that is `processing` or `failed` shows a message instead of the player.
 
 ## Project Structure
 
@@ -72,13 +72,14 @@ streambox/
 ├── frontend/
 │   ├── app/              # Pages: home, upload, watch/[id]
 │   ├── components/       # Layout, UI, upload and video components
-│   ├── lib/              # Data functions, mock data, helpers
+│   ├── lib/              # API functions, constants, helpers
 │   └── types/            # Shared TypeScript types
 └── backend/
     ├── src/
     │   ├── server.js     # App entry point
     │   ├── routes/       # API routes
     │   ├── controllers/  # Request handlers
+    │   ├── services/     # Background video processing (FFmpeg)
     │   └── middleware/   # Upload and error handling
     ├── prisma/           # Data model and database client
     ├── migrations/       # Prisma schema history
@@ -90,16 +91,35 @@ streambox/
 
 Base URL: `http://localhost:8080/api`
 
-| Method | Endpoint | Description | Status |
-|---|---|---|---|
-| GET | `/health` | Server health check | ✅ Working |
-| POST | `/videos` | Upload a video | ✅ Returns the new video with status `processing` |
-| GET | `/videos` | List videos | ⬜ Handler empty |
-| GET | `/videos/:id` | Get one video | ⬜ Handler empty |
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/health` | Server health check |
+| POST | `/videos` | Upload a video. Returns `201` with the new video, status `processing` |
+| GET | `/videos` | List videos that are `ready`, newest first |
+| GET | `/videos/:id` | Get one video in any status. Returns `404` if it does not exist |
 
 Uploads use `multipart/form-data` with the fields `video` (file), `title` and `description`.
 
-> Requests that reach an empty handler get no response.
+Processed files are served outside the API, at `http://localhost:8080/processed/<id>/...`.
+
+Example response from `GET /videos`:
+
+```json
+[
+  {
+    "id": "f1966899-3d9a-4428-bc13-1c1ad82878b2",
+    "title": "My video",
+    "description": "",
+    "status": "ready",
+    "thumbnailUrl": "http://localhost:8080/processed/<id>/thumbnail.jpg",
+    "hlsUrl": "http://localhost:8080/processed/<id>/index.m3u8",
+    "durationSeconds": 132,
+    "createdAt": "2026-12-02T06:44:56.648Z"
+  }
+]
+```
+
+The database stores `thumbnailUrl` and `hlsUrl` as paths. The API adds the host when it returns them.
 
 ## Data Model
 
@@ -156,6 +176,8 @@ npm run dev
 
 Open `http://localhost:3002`. The dev server always uses this port, so it matches the backend's CORS setting. If the port is busy, it fails instead of switching.
 
+The backend must be running. The home and watch pages load their data from it, and show an error if it is down.
+
 The API URL defaults to `http://localhost:8080/api`. To change it, copy `.env.example` to `.env.local`, set `NEXT_PUBLIC_API_URL` and restart the dev server.
 
 ### Changing the data model
@@ -170,18 +192,26 @@ npx prisma db update           # apply them (development databases only)
 
 ## Known Limitations
 
+- One quality per video. There is no adaptive bitrate streaming or quality menu
+- The original upload stays in `uploads/` after processing
+- A video with an odd width or height fails to process
+- Failed videos cannot be retried. Upload them again
+- A video that is still processing does not refresh on its own. Reload the page
 - No upload size limit
 - No authentication, so don't expose the API publicly
-- Uploaded files are stored on the local disk
+- Files are stored on the local disk
 - The processing queue is in memory. If the server restarts, videos still processing are marked `failed`
-- Processed files are not served over HTTP yet
+- The home page shows an error screen when the backend is down
 - Prisma 8 is a release candidate, so its behaviour may change
 
 ## Roadmap
 
 - [x] Save uploads and process them in the background
-- [ ] Write the list and single video logic
-- [ ] Load the home and watch pages from the API
-- [ ] Test processing with real FFmpeg
-- [ ] Serve the processed files and play them with `hls.js`
+- [x] List and single video APIs
+- [x] Load the home and watch pages from the API
+- [x] Serve processed files and play them with `hls.js`
+- [ ] Adaptive streaming with several resolutions (for example 1080p, 720p, 480p, 360p)
+- [ ] Delete the original upload after processing
+- [ ] Handle videos with odd dimensions
 - [ ] Add an upload size limit
+- [ ] Show processing progress and a friendlier error when the backend is down

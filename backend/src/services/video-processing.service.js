@@ -8,7 +8,6 @@ const Video = db.orm.public.Video
 const uploadDir = path.resolve(import.meta.dirname, "../../uploads")
 const processedDir = path.resolve(import.meta.dirname, "../../processed")
 
-// run a command and reject with the end of its error output if it fails
 const run = (command, args) =>
     new Promise((resolve, reject) => {
         const child = spawn(command, args)
@@ -96,15 +95,13 @@ const processVideo = async (video) => {
     }
 }
 
-// one video at a time, so several uploads don't overload the CPU
 let queue = Promise.resolve()
 
 export const enqueueVideoProcessing = (video) => {
     queue = queue.then(() => processVideo(video))
 }
 
-// the queue is in memory, so after a restart nothing is processing:
-// mark videos left in "processing" as failed instead of leaving them stuck
+
 export const failStaleVideos = async () => {
     await Video.where({ status: "processing" }).updateAll({ status: "failed" })
 }

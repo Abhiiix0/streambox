@@ -66,8 +66,7 @@ const toVideoResponse = (video, baseUrl) => ({
     createdAt: video.createdAt,
 })
 
-// GET /api/videos
-// only videos that finished processing, newest first
+
 export const getVideos = async (req, res) => {
     try {
         const baseUrl = `${req.protocol}://${req.get("host")}`
@@ -83,8 +82,6 @@ export const getVideos = async (req, res) => {
     }
 }
 
-// GET /api/videos/:id
-// returns the video in any status, so the watch page can say "still processing"
 export const getVideoById = async (req, res) => {
     try {
         const baseUrl = `${req.protocol}://${req.get("host")}`
