@@ -2,6 +2,7 @@
 
 enum VideoStatus {
   @@type("pg/text@1")
+  uploading  = "uploading"
   processing = "processing"
   ready      = "ready"
   failed     = "failed"
@@ -11,8 +12,9 @@ model Video {
   id              String             @id @onCreate(uuid())
   title           String
   description     String             @default("")
-  fileName        String
-  status          VideoStatus        @default(processing)
+  sourceKey       String?
+  uploadId        String?
+  status          VideoStatus        @default(uploading)
   thumbnailUrl    String?
   hlsUrl          String?
   durationSeconds Int                @default(0)

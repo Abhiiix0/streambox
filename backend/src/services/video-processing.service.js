@@ -1,12 +1,23 @@
 import { spawn } from "node:child_process"
-import { mkdir, rm } from "node:fs/promises"
+import { mkdir, readdir, rm } from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
+import { Queue, Worker } from "bullmq"
 import { db } from "../../prisma/db.ts"
+import { queueConnection, workerConnection } from "./redis.service.js"
+import { deleteObject, downloadObject, uploadFile } from "./storage.service.js"
 
 const Video = db.orm.public.Video
 
-const uploadDir = path.resolve(import.meta.dirname, "../../uploads")
-const processedDir = path.resolve(import.meta.dirname, "../../processed")
+// ffmpeg needs real files, so each video is processed in a temporary folder
+const workRoot = path.join(os.tmpdir(), "streambox")
+
+const CONTENT_TYPES = {
+    ".m3u8": "application/vnd.apple.mpegurl",
+    ".ts": "video/mp2t",
+    ".jpg": "image/jpeg",
+}
+const UPLOAD_CONCURRENCY = 5
 
 const run = (command, args) =>
     new Promise((resolve, reject) => {
@@ -139,49 +150,145 @@ const createThumbnail = (inputPath, outputDir, durationSeconds) =>
         path.join(outputDir, "thumbnail.jpg"),
     ])
 
-const processVideo = async (video) => {
-    const inputPath = path.join(uploadDir, video.fileName)
-    const outputDir = path.join(processedDir, video.id)
+// runs task(item) for every item, at most `limit` at a time; waits for the running ones if one fails
+const runLimited = async (items, limit, task) => {
+    let next = 0
+    const worker = async () => {
+        while (next < items.length) {
+            const item = items[next++]
+            try {
+                await task(item)
+            } catch (error) {
+                next = items.length
+                throw error
+            }
+        }
+    }
+    const results = await Promise.allSettled(
+        Array.from({ length: Math.min(limit, items.length) }, worker),
+    )
+    const failed = results.find((result) => result.status === "rejected")
+    if (failed) throw failed.reason
+}
+
+// every file ffmpeg made, with the key it will have in the bucket
+const listOutputs = async (outputDir, prefix) => {
+    const entries = await readdir(outputDir, { recursive: true, withFileTypes: true })
+    return entries
+        .filter((entry) => entry.isFile())
+        .map((entry) => {
+            const file = path.join(entry.parentPath, entry.name)
+            const relative = path.relative(outputDir, file).split(path.sep).join("/")
+            return { file, key: `${prefix}/${relative}` }
+        })
+}
+
+// isLastAttempt: only then is a failure final. Before that the error is thrown so BullMQ tries again,
+// and the original is kept, because it is the user's only copy of the video
+const processVideo = async (video, isLastAttempt) => {
+    const workDir = path.join(workRoot, video.id)
+    const outputDir = path.join(workDir, "out")
+    const inputPath = path.join(workDir, `source${path.extname(video.sourceKey)}`)
+    const prefix = `videos/${video.id}`
+    let outputs = []
+    let finished = true
 
     try {
         await mkdir(outputDir, { recursive: true })
+        await downloadObject(video.sourceKey, inputPath)
 
         const probe = await probeVideo(inputPath)
         const { durationSeconds } = probe
         await createHls(inputPath, outputDir, probe)
         await createThumbnail(inputPath, outputDir, durationSeconds)
 
-        // stored as paths; the API adds the host when it returns them
+        outputs = await listOutputs(outputDir, prefix)
+        await runLimited(outputs, UPLOAD_CONCURRENCY, ({ file, key }) =>
+            uploadFile(key, file, CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream"),
+        )
+
+        // stored as bucket keys; the API turns them into full URLs
         await Video.where({ id: video.id }).update({
             status: "ready",
-            hlsUrl: `/processed/${video.id}/master.m3u8`,
-            thumbnailUrl: `/processed/${video.id}/thumbnail.jpg`,
+            hlsUrl: `${prefix}/master.m3u8`,
+            thumbnailUrl: `${prefix}/thumbnail.jpg`,
             durationSeconds,
         })
         console.log(`Video ${video.id} is ready`)
-
-        // the processed copy is all we need now; if the delete fails the video is still ready
-        await rm(inputPath, { force: true }).catch((error) =>
-            console.error(`Could not delete the original of video ${video.id}:`, error.message),
-        )
     } catch (error) {
         console.error(`Processing video ${video.id} failed:`, error.message)
-        await rm(outputDir, { recursive: true, force: true }).catch(() => {})
+        await Promise.all(outputs.map(({ key }) => deleteObject(key).catch(() => {})))
+        if (!isLastAttempt) {
+            finished = false
+            throw error
+        }
         await Video.where({ id: video.id })
             .update({ status: "failed" })
             .catch((updateError) =>
                 console.error(`Could not mark video ${video.id} as failed:`, updateError.message),
             )
+    } finally {
+        await rm(workDir, { recursive: true, force: true }).catch(() => {})
+        // the bucket is public, so the original must not stay there once processing is over,
+        // whether it worked or failed for good
+        if (finished) {
+            await deleteObject(video.sourceKey).catch((error) =>
+                console.error(`Could not delete the original of video ${video.id}:`, error.message),
+            )
+        }
     }
 }
 
-let queue = Promise.resolve()
+const QUEUE_NAME = "video-processing"
 
-export const enqueueVideoProcessing = (video) => {
-    queue = queue.then(() => processVideo(video))
-}
+const queue = new Queue(QUEUE_NAME, {
+    connection: queueConnection,
+    defaultJobOptions: {
+        // a dropped connection or a stalled download should not lose the video, so try a few times;
+        // processVideo marks the video failed only after the last attempt.
+        // Finished jobs are removed so the same video id can be queued again.
+        attempts: 3,
+        backoff: { type: "exponential", delay: 10_000 },
+        removeOnComplete: true,
+        removeOnFail: true,
+    },
+})
 
+// the job id is the video id, so a video can never be queued twice at the same time
+export const enqueueVideoProcessing = (video) =>
+    queue.add("process", { videoId: video.id }, { jobId: video.id })
 
-export const failStaleVideos = async () => {
-    await Video.where({ status: "processing" }).updateAll({ status: "failed" })
+// runs in this process, one video at a time; jobs wait in Redis, so a restart does not lose them
+export const startVideoWorker = async () => {
+    const worker = new Worker(
+        QUEUE_NAME,
+        async (job) => {
+            const video = await Video.where({ id: job.data.videoId }).first()
+            // already finished or cancelled (for example a job delivered twice)
+            if (!video || video.status !== "processing" || !video.sourceKey) return
+            await processVideo(video, job.attemptsMade + 1 >= (job.opts.attempts ?? 1))
+        },
+        { connection: workerConnection, concurrency: 1 },
+    )
+
+    worker.on("error", (error) => console.error("Video worker error:", error.message))
+    // BullMQ emits "failed" after every attempt; only a job that has used all its attempts
+    // (or was interrupted too many times) is given up on, and only then is the video marked failed
+    worker.on("failed", (job, error) => {
+        console.error(`Processing job for video ${job?.data?.videoId} failed:`, error.message)
+        const exhausted = job && job.attemptsMade >= (job.opts.attempts ?? 1)
+        if (exhausted || /stalled/.test(error.message)) {
+            Video.where({ id: job.data.videoId, status: "processing" })
+                .update({ status: "failed" })
+                .catch(() => {})
+        }
+    })
+
+    // videos left in "processing" (for example the server stopped before the job was added)
+    // are queued again; ones that already have a job are skipped because of the job id
+    const waiting = await Video.where({ status: "processing" }).all()
+    for (const video of waiting) await enqueueVideoProcessing(video)
+    if (waiting.length > 0) console.log(`Resumed ${waiting.length} video(s) from before the restart`)
+
+    return worker
 }

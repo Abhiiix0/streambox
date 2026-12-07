@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FiHome, FiUpload } from "react-icons/fi";
+import { FiFilm, FiHome, FiUpload } from "react-icons/fi";
 import { ROUTES } from "@/lib/constants";
 
 const links = [
   { href: ROUTES.home, label: "Home", icon: FiHome },
   { href: ROUTES.upload, label: "Upload", icon: FiUpload },
+  { href: ROUTES.myVideos, label: "My videos", icon: FiFilm },
 ];
 
 export function NavList({ pathname }: { pathname: string | null }) {
@@ -20,6 +21,7 @@ export function NavList({ pathname }: { pathname: string | null }) {
           <Link
             key={href}
             href={href}
+            prefetch={false}
             aria-current={isActive ? "page" : undefined}
             className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
               isActive

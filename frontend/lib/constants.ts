@@ -6,5 +6,6 @@ export const API_URL =
 export const ROUTES = {
   home: "/",
   upload: "/upload",
+  myVideos: "/my-videos",
   watch: (id: string) => `/watch/${encodeURIComponent(id)}`,
 } as const;

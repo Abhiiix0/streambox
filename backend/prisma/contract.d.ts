@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'0a56be9e5aa574f53179875ab78e98c363d6d014cfe8327b266a1ae2db16925c'>;
+  StorageHashBase<'63720be2f52a447d8f2f7b1c97b989517b7138900299ef3585f60025b08033a1'>;
 export type ExecutionHash =
   ExecutionHashBase<'cd4e000863f516ff8d1e6cd3e3a10cba0551b513033a049c2f82d353972d6cbd'>;
 export type ProfileHash =
@@ -275,8 +275,8 @@ type FieldTypeOverrides = {
     readonly models: {
       readonly Video: {
         readonly status: {
-          readonly output: 'processing' | 'ready' | 'failed';
-          readonly input: 'processing' | 'ready' | 'failed';
+          readonly output: 'uploading' | 'processing' | 'ready' | 'failed';
+          readonly input: 'uploading' | 'processing' | 'ready' | 'failed';
         };
       };
     };
@@ -302,8 +302,8 @@ type ColumnTypeOverrides = {
   readonly public: {
     readonly Video: {
       readonly status: {
-        readonly output: 'processing' | 'ready' | 'failed';
-        readonly input: 'processing' | 'ready' | 'failed';
+        readonly output: 'uploading' | 'processing' | 'ready' | 'failed';
+        readonly input: 'uploading' | 'processing' | 'ready' | 'failed';
       };
     };
   };
@@ -328,13 +328,14 @@ export namespace Models {
     createdAt: FieldOutputTypes['public']['Video']['createdAt'];
     description: FieldOutputTypes['public']['Video']['description'];
     durationSeconds: FieldOutputTypes['public']['Video']['durationSeconds'];
-    fileName: FieldOutputTypes['public']['Video']['fileName'];
     hlsUrl: FieldOutputTypes['public']['Video']['hlsUrl'];
     id: FieldOutputTypes['public']['Video']['id'];
+    sourceKey: FieldOutputTypes['public']['Video']['sourceKey'];
     status: FieldOutputTypes['public']['Video']['status'];
     thumbnailUrl: FieldOutputTypes['public']['Video']['thumbnailUrl'];
     title: FieldOutputTypes['public']['Video']['title'];
     updatedAt: FieldOutputTypes['public']['Video']['updatedAt'];
+    uploadId: FieldOutputTypes['public']['Video']['uploadId'];
     readonly [RelationKeys]?: never;
   };
 }
@@ -393,12 +394,6 @@ type ContractBase = Omit<
                   };
                   readonly many: false;
                 };
-                readonly fileName: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
                 readonly hlsUrl: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -411,13 +406,19 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
+                readonly sourceKey: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly status: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
                   readonly default: {
                     readonly kind: 'literal';
-                    readonly value: DefaultLiteralValue<'pg/text@1', 'processing'>;
+                    readonly value: DefaultLiteralValue<'pg/text@1', 'uploading'>;
                   };
                   readonly many: false;
                 };
@@ -440,6 +441,12 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                   readonly many: false;
                 };
+                readonly uploadId: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
               };
               primaryKey: { readonly columns: readonly ['id'] };
               uniques: readonly [];
@@ -450,7 +457,7 @@ type ContractBase = Omit<
           readonly valueSet: {
             readonly VideoStatus: {
               readonly kind: 'valueSet';
-              readonly values: readonly ['processing', 'ready', 'failed'];
+              readonly values: readonly ['uploading', 'processing', 'ready', 'failed'];
             };
           };
         };
@@ -487,16 +494,16 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
               };
-              readonly fileName: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
               readonly hlsUrl: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly id: {
                 readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly sourceKey: {
+                readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly status: {
@@ -519,6 +526,10 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                 };
               };
+              readonly uploadId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
             };
             readonly relations: Record<string, never>;
             readonly storage: {
@@ -528,13 +539,14 @@ type ContractBase = Omit<
                 readonly createdAt: { readonly column: 'createdAt' };
                 readonly description: { readonly column: 'description' };
                 readonly durationSeconds: { readonly column: 'durationSeconds' };
-                readonly fileName: { readonly column: 'fileName' };
                 readonly hlsUrl: { readonly column: 'hlsUrl' };
                 readonly id: { readonly column: 'id' };
+                readonly sourceKey: { readonly column: 'sourceKey' };
                 readonly status: { readonly column: 'status' };
                 readonly thumbnailUrl: { readonly column: 'thumbnailUrl' };
                 readonly title: { readonly column: 'title' };
                 readonly updatedAt: { readonly column: 'updatedAt' };
+                readonly uploadId: { readonly column: 'uploadId' };
               };
             };
           };
@@ -543,6 +555,7 @@ type ContractBase = Omit<
           readonly VideoStatus: {
             readonly codecId: 'pg/text@1';
             readonly members: readonly [
+              { readonly name: 'uploading'; readonly value: 'uploading' },
               { readonly name: 'processing'; readonly value: 'processing' },
               { readonly name: 'ready'; readonly value: 'ready' },
               { readonly name: 'failed'; readonly value: 'failed' },
@@ -551,6 +564,7 @@ type ContractBase = Omit<
         };
         readonly enumMemberTypes?: {
           readonly VideoStatus: readonly [
+            { readonly name: 'uploading'; readonly value: 'uploading' },
             { readonly name: 'processing'; readonly value: 'processing' },
             { readonly name: 'ready'; readonly value: 'ready' },
             { readonly name: 'failed'; readonly value: 'failed' },

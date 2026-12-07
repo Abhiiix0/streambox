@@ -5,7 +5,7 @@ import path from "node:path"
 import { db } from "../prisma/db.ts"
 import router from "./routes/index.js"
 import { errorHandler } from "./middleware/error.middleware.js"
-import { failStaleVideos } from "./services/video-processing.service.js"
+import { startVideoWorker } from "./services/video-processing.service.js"
 
 const app = express()
 const port = process.env.PORT || 8080
@@ -23,7 +23,8 @@ app.use(errorHandler)
 try {
     await db.orm.public.Video.select("id").first()
     console.log("Database is connected")
-    await failStaleVideos()
+    await startVideoWorker()
+    console.log("Video worker is running")
 } catch (error) {
     console.error("Database connection failed:", error.cause?.message || error.message)
     process.exit(1)

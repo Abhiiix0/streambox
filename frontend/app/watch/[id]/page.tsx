@@ -16,6 +16,7 @@ export default function WatchPage({ params }: PageProps<"/watch/[id]">) {
     <div className="mx-auto max-w-4xl">
       <Link
         href={ROUTES.home}
+        prefetch={false}
         className="mb-4 inline-flex items-center gap-2 text-sm text-muted hover:text-foreground"
       >
         <FiArrowLeft aria-hidden />

@@ -8,6 +8,7 @@ export function VideoCard({ video }: { video: Video }) {
   return (
     <Link
       href={ROUTES.watch(video.id)}
+      prefetch={false}
       className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
     >
       <VideoThumbnail video={video} />
